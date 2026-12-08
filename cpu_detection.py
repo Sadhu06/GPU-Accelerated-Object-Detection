@@ -1,38 +1,21 @@
 
-import cv2
 import time
+from ultralytics import YOLO
 
-def detect_cpu(image_path):
-    net = cv2.dnn.readNetFromCaffe(
-        "models/deploy.prototxt",
-        "models/mobilenet_iter_73000.caffemodel"
-    )
+model = YOLO("yolov8n.pt")
 
-    net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
-    net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
+start_time = time.perf_counter()
 
-    image = cv2.imread(image_path)
+results = model.predict(
+    source="input/test.jpeg",
+    device="cpu",
+    conf=0.25,
+    save=True
+)
 
-    if image is None:
-        raise FileNotFoundError("Image not found")
+elapsed_time = (time.perf_counter() - start_time) * 1000
 
-    h, w = image.shape[:2]
-
-    blob = cv2.dnn.blobFromImage(
-        cv2.resize(image, (300, 300)),
-        0.007843,
-        (300, 300),
-        127.5
-    )
-
-    start = time.time()
-
-    net.setInput(blob)
-    detections = net.forward()
-
-    end = time.time()
-
-    print("CPU Detection completed!")
-    print("Execution time:", round(end - start, 4), "seconds")
-
-    return image, detections
+print("CPU Object Detection Completed!")
+print("Objects detected:", len(results[0].boxes))
+print("Execution device: CPU")
+print("Execution time:", round(elapsed_time, 2), "ms")

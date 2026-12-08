@@ -1,90 +1,68 @@
 
-import cv2
-import time
 import argparse
 import os
-from utils import save_performance
+import time
+import cv2
+import torch
+from ultralytics import YOLO
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--input", default="input/test.jpg")
-parser.add_argument("--output", default="output/detected.jpg")
-parser.add_argument("--mode", choices=["cpu", "gpu"], default="cpu")
-args = parser.parse_args()
 
-os.makedirs("output", exist_ok=True)
+def main():
+    parser = argparse.ArgumentParser(
+        description="GPU-Accelerated Object Detection using YOLOv8"
+    )
 
-net = cv2.dnn.readNetFromCaffe(
-    "models/deploy.prototxt",
-    "models/mobilenet_iter_73000.caffemodel"
-)
+    parser.add_argument("--input", default="input/test.jpeg")
+    parser.add_argument("--output", default="output/detected_image.jpg")
+    parser.add_argument("--device", default="auto")
+    parser.add_argument("--confidence", type=float, default=0.25)
 
-if args.mode == "gpu":
-    targets = cv2.dnn.getAvailableTargets(cv2.dnn.DNN_BACKEND_CUDA)
+    args = parser.parse_args()
 
-    if cv2.dnn.DNN_TARGET_CUDA not in targets:
-        raise RuntimeError("CUDA is unavailable. Use a CUDA-enabled OpenCV build.")
+    if args.device == "auto":
+        device = 0 if torch.cuda.is_available() else "cpu"
+    elif args.device == "cpu":
+        device = "cpu"
+    else:
+        device = int(args.device)
 
-    net.setPreferableBackend(cv2.dnn.DNN_BACKEND_CUDA)
-    net.setPreferableTarget(cv2.dnn.DNN_TARGET_CUDA)
-    print("Running on NVIDIA GPU")
-else:
-    net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
-    net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
-    print("Running on CPU")
+    print("Loading YOLOv8 model...")
+    model = YOLO("yolov8n.pt")
 
-image = cv2.imread(args.input)
+    print("Processing image:", args.input)
+    start_time = time.perf_counter()
 
-if image is None:
-    raise FileNotFoundError("Input image not found")
+    results = model.predict(
+        source=args.input,
+        device=device,
+        conf=args.confidence,
+        save=False,
+        verbose=False
+    )
 
-h, w = image.shape[:2]
+    if device != "cpu":
+        torch.cuda.synchronize()
 
-blob = cv2.dnn.blobFromImage(
-    cv2.resize(image, (300, 300)),
-    0.007843,
-    (300, 300),
-    127.5
-)
+    elapsed_time = (time.perf_counter() - start_time) * 1000
 
-start = time.time()
-net.setInput(blob)
-detections = net.forward()
-end = time.time()
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
 
-CLASSES = [
-    "background", "aeroplane", "bicycle", "bird", "boat",
-    "bottle", "bus", "car", "cat", "chair", "cow",
-    "diningtable", "dog", "horse", "motorbike", "person",
-    "pottedplant", "sheep", "sofa", "train", "tvmonitor"
-]
+    detected_image = results[0].plot()
+    cv2.imwrite(args.output, detected_image)
 
-count = 0
+    print("\nDetection completed!")
+    print("Objects detected:", len(results[0].boxes))
+    print("Detected classes:")
 
-for i in range(detections.shape[2]):
-    confidence = detections[0, 0, i, 2]
+    for box in results[0].boxes:
+        class_id = int(box.cls[0])
+        print("-", model.names[class_id])
 
-    if confidence > 0.5:
-        idx = int(detections[0, 0, i, 1])
+    print("Execution device:",
+          torch.cuda.get_device_name(0) if device != "cpu" else "CPU")
+    print("Inference execution time:", round(elapsed_time, 2), "ms")
+    print("Output saved to:", args.output)
 
-        if idx >= len(CLASSES):
-            continue
 
-        box = detections[0, 0, i, 3:7] * [w, h, w, h]
-        x1, y1, x2, y2 = box.astype("int")
-
-        cv2.rectangle(image, (x1, y1), (x2, y2), (0, 255, 0), 2)
-        cv2.putText(
-            image, CLASSES[idx], (x1, max(y1 - 10, 10)),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2
-        )
-        count += 1
-
-cv2.imwrite(args.output, image)
-
-execution_time = round(end - start, 6)
-save_performance(args.mode, execution_time)
-
-print("Detection completed!")
-print("Objects detected:", count)
-print("Execution time:", execution_time, "seconds")
-print("Output saved:", args.output)
+if __name__ == "__main__":
+    main()

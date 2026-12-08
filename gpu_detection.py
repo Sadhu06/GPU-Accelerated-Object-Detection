@@ -1,45 +1,26 @@
 
-import cv2
 import time
+import torch
+from ultralytics import YOLO
 
-def detect_gpu(image_path):
-    net = cv2.dnn.readNetFromCaffe(
-        "models/deploy.prototxt",
-        "models/mobilenet_iter_73000.caffemodel"
-    )
+if not torch.cuda.is_available():
+    raise RuntimeError("CUDA GPU is not available!")
 
-    targets = cv2.dnn.getAvailableTargets(
-        cv2.dnn.DNN_BACKEND_CUDA
-    )
+model = YOLO("yolov8n.pt")
 
-    if cv2.dnn.DNN_TARGET_CUDA not in targets:
-        raise RuntimeError("CUDA GPU support is unavailable")
+start_time = time.perf_counter()
 
-    net.setPreferableBackend(cv2.dnn.DNN_BACKEND_CUDA)
-    net.setPreferableTarget(cv2.dnn.DNN_TARGET_CUDA)
+results = model.predict(
+    source="input/test.jpeg",
+    device=0,
+    conf=0.25,
+    save=True
+)
 
-    image = cv2.imread(image_path)
+torch.cuda.synchronize()
+elapsed_time = (time.perf_counter() - start_time) * 1000
 
-    if image is None:
-        raise FileNotFoundError("Image not found")
-
-    h, w = image.shape[:2]
-
-    blob = cv2.dnn.blobFromImage(
-        cv2.resize(image, (300, 300)),
-        0.007843,
-        (300, 300),
-        127.5
-    )
-
-    start = time.time()
-
-    net.setInput(blob)
-    detections = net.forward()
-
-    end = time.time()
-
-    print("GPU Detection completed!")
-    print("Execution time:", round(end - start, 4), "seconds")
-
-    return image, detections
+print("GPU Object Detection Completed!")
+print("Objects detected:", len(results[0].boxes))
+print("Execution device:", torch.cuda.get_device_name(0))
+print("Execution time:", round(elapsed_time, 2), "ms")
