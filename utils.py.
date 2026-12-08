@@ -1,0 +1,18 @@
+
+import csv
+import os
+
+def save_performance(mode, execution_time):
+    os.makedirs("results", exist_ok=True)
+
+    file_exists = os.path.exists("results/performance.csv")
+
+    with open("results/performance.csv", "a", newline="") as file:
+        writer = csv.writer(file)
+
+        if not file_exists:
+            writer.writerow(["Mode", "Execution Time (seconds)"])
+
+        writer.writerow([mode, execution_time])
+
+    print("Performance result saved successfully!")
